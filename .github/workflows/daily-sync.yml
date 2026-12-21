@@ -1,0 +1,32 @@
+name: WealthLens Daily Sync (AMFI + Gemini Helium)
+
+on:
+  schedule:
+    - cron: '30 15 * * *'   # 15:30 UTC = 9:00 PM IST daily
+  workflow_dispatch:        # Enables manual 1-tap run in Actions tab
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Fetch AMFI NAVs & Generate Gemini Helium Briefs
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: gemini-helium
+        run: node scripts/sync.mjs
+
+      - name: Commit updated data JSONs
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/market_live.json data/ai_briefs.json || true
+          git diff --staged --quiet || (git commit -m "chore: daily AMFI NAV & Gemini Helium sync" && git push)
