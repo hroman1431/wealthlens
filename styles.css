@@ -403,3 +403,12 @@ tr:last-child td { border-bottom: 0; }
   .modal-backdrop { align-items: center; padding: 20px; }
   .modal-sheet { border-radius: 18px; padding: 22px; }
 }
+/* Narrow phone topbar fix */
+@media (max-width: 520px) {
+  .topbar { padding: 10px 10px; gap: 6px; }
+  .brand { font-size: 0.95rem; gap: 6px; min-width: 0; }
+  .topbar-actions { gap: 5px; }
+  #freshnessTop { display: none; }
+  .topbar .btn-sm { padding: 5px 8px; font-size: 0.74rem; }
+  .topbar .btn-icon { padding: 5px 8px; font-size: 0.85rem; }
+}
