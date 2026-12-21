@@ -147,3 +147,118 @@ export const GLOSSARY = [
   ['STCG vs LTCG Tax', 'Short-Term vs Long-Term Capital Gains tax. In India (TY 2026-27), holding listed stocks/equity MFs over 12 months cuts tax from 20% to 12.5% (plus ₹1.25L/yr tax-free!).'],
   ['Emergency Fund', 'Cash for 6+ months of living expenses kept safe (bank FD / T-Bill / Liquid Fund) so you never sell stocks at a loss during an emergency.']
 ];
+export const NEWS_ACTION_META = {
+  STAY_CALM: { label: 'Stay Calm', cls: 'badge-blue' },
+  STUDY_OPPORTUNITY: { label: 'Study Opportunity', cls: 'badge-green' },
+  REVIEW_RISK: { label: 'Check Risk', cls: 'badge-red' },
+  REBALANCE_CHECK: { label: 'Balance Check', cls: 'badge-amber' },
+  LOCK_SAFETY: { label: 'Lock Safety', cls: 'badge-green' }
+};
+
+export const HORIZON_META = {
+  SHORT_TERM_NOISE: { label: 'Short-Term Noise', cls: 'badge-muted' },
+  MEDIUM_TERM_TREND: { label: 'Medium Trend', cls: 'badge-blue' },
+  LONG_TERM_SHIFT: { label: 'Long-Term Shift', cls: 'badge-amber' }
+};
+
+export function newsKey(title) {
+  return String(title || '').toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 60);
+}
+
+// Instant rule-based playbook (used before AI sync finishes or as safety fallback)
+export function buildNewsPlaybook(item, aiInsightsMap, allAssets) {
+  const ai = aiInsightsMap?.[newsKey(item.title)];
+  if (ai) return { ...ai, isAi: true };
+
+  const t = `${item.title || ''} ${item.summary || ''}`.toLowerCase();
+  const findSyms = (arr) => arr.filter((sym) => allAssets.some((a) => a.symbol === sym));
+
+  if (/repo|rbi|rate hike|tighten|monetary policy/.test(t)) {
+    return {
+      isAi: false, actionType: 'LOCK_SAFETY', horizonImpact: 'MEDIUM_TERM_TREND',
+      whyItMatters: 'Interest rate changes affect your loan EMIs, FD/Govt Bond payouts, and how fast stock prices move.',
+      suggestedSteps: [
+        'For cash needed within 1 year, compare short Govt T-Bills (91D/364D) or Liquid Funds against bank FDs after tax.',
+        'Avoid rushing into very long fixed bonds (10+ yrs) if you might need to sell them before maturity.',
+        'Keep long-term monthly equity SIPs running normally — rate cycles eventually turn.'
+      ],
+      trapToAvoid: 'Stopping long-term SIPs out of fear or locking all spare cash into one long fixed rate.',
+      whoShouldIgnore: 'Anyone investing calmly for 7+ years who already holds 6+ months of emergency cash.',
+      affectedAreas: ['Govt Bonds', 'FDs', 'Stocks'],
+      linkedSymbols: findSyms(['91DTB-2027', '364DTB-2027', 'FRSB2020T'])
+    };
+  }
+  if (/inflation|cpi|food price|crude|oil/.test(t)) {
+    return {
+      isAi: false, actionType: 'REBALANCE_CHECK', horizonImpact: 'MEDIUM_TERM_TREND',
+      whyItMatters: 'Faster price rises shrink the real value of idle bank cash and FDs after tax.',
+      suggestedSteps: [
+        'Compare what your FD/savings pays AFTER tax against current inflation so you see your real return.',
+        'Review whether you hold a small gold cushion (5–10%) and quality equity funds for long-term goals.',
+        'Keep everyday essentials and emergency cash separate from growth investments.'
+      ],
+      trapToAvoid: 'Putting 100% of money into high-risk stocks just to chase higher returns quickly.',
+      whoShouldIgnore: 'Short-term cash meant for bills/emergencies over the next 6–12 months.',
+      affectedAreas: ['Savings / FD', 'Gold', 'Mutual Funds'],
+      linkedSymbols: findSyms(['GOLDBEES', 'FRSB2020T', '122639'])
+    };
+  }
+  if (/inav|premium|etf/.test(t)) {
+    return {
+      isAi: false, actionType: 'REVIEW_RISK', horizonImpact: 'SHORT_TERM_NOISE',
+      whyItMatters: 'Paying above an ETF’s real basket value (iNAV) causes an instant hidden loss.',
+      suggestedSteps: [
+        'Always compare live Market Price vs iNAV before placing any ETF order.',
+        'Use Limit Orders instead of Market Orders so you control the exact price paid.',
+        'Wait or consider a regular Direct-Growth Index/International mutual fund alternative if premiums stay wide.'
+      ],
+      trapToAvoid: 'Buying an ETF blindly on a trending headline without checking its iNAV gap.',
+      whoShouldIgnore: 'Investors using regular Direct-Growth mutual funds (bought at end-of-day real NAV).',
+      affectedAreas: ['ETFs'],
+      linkedSymbols: findSyms(['MON100', 'NIFTYBEES', 'GOLDBEES'])
+    };
+  }
+  if (/crash|fall|drop|plunge|selloff|correction/.test(t)) {
+    return {
+      isAi: false, actionType: 'STAY_CALM', horizonImpact: 'SHORT_TERM_NOISE',
+      whyItMatters: 'Sharp market drops feel scary, but they are normal parts of long-term equity investing.',
+      suggestedSteps: [
+        'Check your 6-month emergency fund first — do NOT sell long-term shares for urgent bills.',
+        'If your monthly SIP is running, letting it buy extra units at lower prices is usually calmer than timing the bottom.',
+        'Spread any extra cash across several weeks (staggered buying) instead of betting all on one day.'
+      ],
+      trapToAvoid: 'Panic-selling healthy funds at a loss, or putting emergency money into a falling stock.',
+      whoShouldIgnore: 'Money you already parked safely in Govt T-Bills or Liquid Funds.',
+      affectedAreas: ['Stocks', 'Mutual Funds'],
+      linkedSymbols: findSyms(['120716', '122639'])
+    };
+  }
+  if (/frsb|bond|g-?sec|t-?bill|yield|auction/.test(t)) {
+    return {
+      isAi: false, actionType: 'LOCK_SAFETY', horizonImpact: 'MEDIUM_TERM_TREND',
+      whyItMatters: 'Government bond resets and auctions decide what safe, sovereign-backed cash can earn.',
+      suggestedSteps: [
+        'Check your post-tax return (not just the headline coupon %) inside the Bond card.',
+        'Split lump sums across different end dates (bond ladder) so some cash returns periodically.',
+        'Remember floating bonds like FRSB adjust rates every 6 months — check lock-in rules before buying.'
+      ],
+      trapToAvoid: 'Ignoring taxes on bond interest or locking money needed within 1–2 years.',
+      whoShouldIgnore: 'High-growth equity money meant to compound untouched for 10+ years.',
+      affectedAreas: ['Govt Bonds'],
+      linkedSymbols: findSyms(['FRSB2020T', '694GS2036', '364DTB-2027'])
+    };
+  }
+  return {
+    isAi: false, actionType: 'STUDY_OPPORTUNITY', horizonImpact: 'SHORT_TERM_NOISE',
+    whyItMatters: 'Read whether this changes a company’s real multi-year profits — most daily headlines are short-term noise.',
+    suggestedSteps: [
+      'Before buying or selling, open the matching item in Discover to check its score, price vs past normal, and debt.',
+      'Check if you already own that company inside your Mutual Funds (use the Overlap Checker in My Money).',
+      'Write a 1-line note in your Decision Diary explaining why you acted — or why you wisely waited.'
+    ],
+    trapToAvoid: 'Reacting fast to a single headline before checking valuation, debt, or your overall goal.',
+    whoShouldIgnore: 'Most long-term index/SIP investors whose portfolio is already diversified.',
+    affectedAreas: ['Stocks', 'Mutual Funds'],
+    linkedSymbols: findSyms(item.symbol && item.symbol !== 'MACRO' ? [item.symbol] : ['122639', '120716'])
+  };
+}
