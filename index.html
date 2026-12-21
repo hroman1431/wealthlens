@@ -4,28 +4,41 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
   <meta name="theme-color" content="#0f172a" />
-  <title>WealthLens — India Multi-Asset Copilot</title>
+  <title>WealthLens — Simple India Money Guide</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="./styles.css" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
+  <style>
+    @media (max-width: 560px) {
+      .topbar { padding: 10px 10px; gap: 6px; }
+      .brand { font-size: 0.95rem; gap: 6px; min-width: 0; }
+      .topbar-actions { gap: 5px; }
+      #freshnessTop { display: none; }
+      .topbar .btn-sm { padding: 5px 9px; font-size: 0.74rem; }
+      .topbar .btn-icon { padding: 5px 8px; }
+    }
+    .bottom-nav { grid-template-columns: repeat(4, 1fr); }
+    .step-card { border-left: 4px solid var(--accent); cursor: pointer; }
+    .step-card.warn-step { border-left-color: var(--red); }
+    .metric-help { margin-top: 4px; font-size: 0.74rem; color: var(--text-muted); line-height: 1.35; }
+  </style>
 </head>
 <body>
   <div class="app-shell">
     <!-- Desktop Sidebar -->
-    <aside class="sidebar" aria-label="Primary navigation">
+    <aside class="sidebar" aria-label="Navigation">
       <div class="brand" style="padding: 4px 8px 14px;">
         <img src="./icon.svg" alt="WealthLens logo" />
         <span>WealthLens</span>
       </div>
-      <button class="nav-btn active" data-tab="dashboard">📊 Dashboard</button>
-      <button class="nav-btn" data-tab="screener">🔎 Research &amp; Screener</button>
-      <button class="nav-btn" data-tab="portfolio">💼 Portfolio &amp; Tax</button>
-      <button class="nav-btn" data-tab="calculators">🧮 Calculators &amp; Lab</button>
-      <button class="nav-btn" data-tab="alerts">🔔 Alerts &amp; Journal</button>
-      <button class="nav-btn" data-tab="profile">👤 Risk Profile</button>
+      <button class="nav-btn active" data-tab="today">🏠 Today</button>
+      <button class="nav-btn" data-tab="discover">🧭 Discover</button>
+      <button class="nav-btn" data-tab="money">💼 My Money</button>
+      <button class="nav-btn" data-tab="learn">📰 News &amp; Learn</button>
+      <button class="nav-btn" data-tab="profile">👤 My Profile</button>
       <div style="margin-top:auto; padding:10px 8px;" class="small muted">
-        Personal Research Only · INR (₹)<br/>Read-only · Zero auto-trading
+        Simple INR (₹) Guide<br/>Read-only · Stays on your phone
       </div>
     </aside>
 
@@ -35,78 +48,72 @@
         <div class="brand">
           <img src="./icon.svg" alt="WealthLens" />
           <span>WealthLens</span>
-          <span id="modeBadge" class="badge badge-demo">DEMO MODE</span>
+          <span id="modeBadge" class="badge badge-demo">DEMO</span>
         </div>
         <div class="topbar-actions">
           <span id="freshnessTop" class="badge badge-muted num">Loading...</span>
-          <button id="themeToggle" class="btn btn-icon" title="Toggle Dark/Light">🌙</button>
-          <button class="btn btn-sm" data-tab="profile" title="Profile & Risk Quiz">Profile</button>
+          <button id="themeToggle" class="btn btn-icon" title="Dark/Light mode">🌙</button>
+          <button class="btn btn-sm" data-tab="profile">Profile</button>
         </div>
       </header>
 
       <div class="disclaimer-bar">
-        <span>⚠️</span>
+        <span>ℹ️</span>
         <span>
-          <strong>Personal Research Tool (Non-Advisory):</strong> Market-linked assets (Stocks, MFs, ETFs)
-          carry risk and <strong>do not offer guaranteed returns</strong>. Only sovereign fixed-income held to
-          maturity has sovereign repayment backing. Verify all data before acting.
+          <strong>Educational Tool (No Guaranteed Returns):</strong> Stocks, mutual funds &amp; ETFs go up and down.
+          Only government bonds held till the end date carry govt repayment backing. Always double-check before investing.
         </span>
       </div>
 
       <main class="container">
-        <section id="view-dashboard" class="stack"></section>
-        <section id="view-screener" class="stack hidden"></section>
-        <section id="view-portfolio" class="stack hidden"></section>
-        <section id="view-calculators" class="stack hidden"></section>
-        <section id="view-alerts" class="stack hidden"></section>
+        <section id="view-today" class="stack"></section>
+        <section id="view-discover" class="stack hidden"></section>
+        <section id="view-money" class="stack hidden"></section>
+        <section id="view-learn" class="stack hidden"></section>
         <section id="view-profile" class="stack hidden"></section>
       </main>
     </div>
   </div>
 
-  <!-- Mobile Bottom Navigation -->
+  <!-- Streamlined 4-Tab Mobile Bottom Nav -->
   <nav class="bottom-nav" aria-label="Mobile navigation">
-    <button class="bnav-btn active" data-tab="dashboard"><span class="ico">📊</span><span>Home</span></button>
-    <button class="bnav-btn" data-tab="screener"><span class="ico">🔎</span><span>Ideas</span></button>
-    <button class="bnav-btn" data-tab="portfolio"><span class="ico">💼</span><span>Portfolio</span></button>
-    <button class="bnav-btn" data-tab="calculators"><span class="ico">🧮</span><span>Tools</span></button>
-    <button class="bnav-btn" data-tab="alerts"><span class="ico">🔔</span><span>Alerts</span></button>
+    <button class="bnav-btn active" data-tab="today"><span class="ico">🏠</span><span>Today</span></button>
+    <button class="bnav-btn" data-tab="discover"><span class="ico">🧭</span><span>Discover</span></button>
+    <button class="bnav-btn" data-tab="money"><span class="ico">💼</span><span>My Money</span></button>
+    <button class="bnav-btn" data-tab="learn"><span class="ico">📰</span><span>News/Learn</span></button>
   </nav>
 
-  <!-- Modal / Bottom Sheet -->
+  <!-- Popup Sheet -->
   <div id="modalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div id="modalSheet" class="modal-sheet"></div>
   </div>
 
-  <!-- Mobile On-Screen Error Diagnostic -->
+  <!-- Built-in Mobile Error Detector -->
   <script>
     (function () {
       function showDiag(msg) {
-        var box = document.getElementById('view-dashboard');
+        var box = document.getElementById('view-today');
         if (!box) return;
         box.classList.remove('hidden');
         box.innerHTML =
           '<div class="alert-box alert-danger" style="word-break:break-word;">' +
-          '<strong>App Load Diagnostic:</strong><br/>' + msg +
-          '<div class="small muted mt-8">Screenshot this box and share it to fix in 1 step.</div></div>';
+          '<strong>Load Diagnostic:</strong><br/>' + msg +
+          '<div class="small muted mt-8">Screenshot this box and share it so we fix it in 1 step.</div></div>';
       }
       window.addEventListener('error', function (e) {
         showDiag((e.message || 'Script error') + (e.filename ? '<br/>File: ' + e.filename + ':' + e.lineno : ''));
       });
       window.addEventListener('unhandledrejection', function (e) {
-        showDiag('Promise Error: ' + (e.reason && e.reason.message ? e.reason.message : e.reason));
+        showDiag('Load error: ' + (e.reason && e.reason.message ? e.reason.message : e.reason));
       });
       setTimeout(function () {
         var pill = document.getElementById('freshnessTop');
         if (!pill || pill.textContent.trim() !== 'Loading...') return;
-        var files = ['./data/market_demo.json', './js/app.js', './js/data.js', './js/quant.js', './js/tax.js', './js/storage.js'];
+        var files = ['./data/market_demo.json', './js/app.js', './js/explain.js', './js/data.js', './js/quant.js', './js/tax.js', './js/storage.js'];
         Promise.all(files.map(function (f) {
-          return fetch(f + '?t=' + Date.now()).then(function (r) {
-            return r.status + ' ' + f;
-          }).catch(function () { return 'ERR ' + f; });
+          return fetch(f + '?t=' + Date.now()).then(function (r) { return r.status + ' ' + f; }).catch(function () { return 'ERR ' + f; });
         })).then(function (res) {
-          showDiag('Modules stuck loading. File status:<br/>' + res.join('<br/>') +
-            '<br/><br/>If every file says <strong>200</strong>, one JS file has a syntax/copy-paste typo.');
+          showDiag('Modules still loading:<br/>' + res.join('<br/>'));
         });
       }, 3000);
     })();
