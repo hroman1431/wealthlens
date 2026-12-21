@@ -17,7 +17,6 @@ export async function loadMarketBundle() {
   const live = await fetchJsonSafe('./data/market_live.json');
   const aiBriefs = await fetchJsonSafe('./data/ai_briefs.json');
 
-  // Deep-clone demo baseline and overlay any verified live AMFI / macro updates
   const merged = structuredClone(demo);
   let hasLiveOverlay = false;
 
@@ -39,16 +38,11 @@ export async function loadMarketBundle() {
       }
     }
     if (Array.isArray(live.news) && live.news.length > 0) {
-      merged.news = [...live.news, ...merged.news].slice(0, 12);
+      merged.news = [...live.news, ...merged.news].slice(0, 14);
     }
   }
 
-  const allAssets = [
-    ...merged.stocks,
-    ...merged.mutualFunds,
-    ...merged.etfs,
-    ...merged.bonds
-  ];
+  const allAssets = [...merged.stocks, ...merged.mutualFunds, ...merged.etfs, ...merged.bonds];
   const assetMap = new Map(allAssets.map((a) => [a.id, a]));
 
   return {
@@ -63,6 +57,7 @@ export async function loadMarketBundle() {
     allAssets,
     assetMap,
     aiBriefs: aiBriefs?.briefs || {},
+    newsInsights: aiBriefs?.newsInsights || {},
     aiMeta: aiBriefs?.meta || null
   };
 }
