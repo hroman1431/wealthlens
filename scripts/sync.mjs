@@ -1,6 +1,6 @@
-// WealthLens Daily Sync (Node 22, zero external packages)
-// 1. Fetches real AMFI latest NAVs from api.mfapi.in
-// 2. Calls Gemini Helium (public asset metrics only — NEVER personal data)
+// WealthLens Multi-Source Daily Sync (Node 22, zero external packages)
+// Pulls: AMFI NAVs, Frankfurter USD/INR, RBI RSS, Economic Times Markets RSS,
+//        Google News India RSS + generates plain-English Gemini Helium briefs.
 
 import fs from 'node:fs';
 
@@ -10,174 +10,132 @@ const AI_OUT = './data/ai_briefs.json';
 const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-helium';
 const GEMINI_KEY = process.env.GEMINI_API_KEY || '';
 
+const stripCdata = (s) => String(s || '').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1');
+const decodeHtml = (s) => stripCdata(s)
+  .replace(/<[^>]+>/g, ' ')
+  .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+  .replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'").replace(/\s+/g, ' ').trim();
+
+function parseRss(xml, sourceLabel, defaultSymbol = 'MACRO', max = 4) {
+  const items = [];
+  const blocks = xml.match(/<item[\s\S]*?<\/item>/gi) || [];
+  for (const b of blocks.slice(0, max)) {
+    const title = decodeHtml((b.match(/<title>([\s\S]*?)<\/title>/i) || [])[1]);
+    const url = decodeHtml((b.match(/<link>([\s\S]*?)<\/link>/i) || [])[1]);
+    const pubRaw = decodeHtml((b.match(/<pubDate>([\s\S]*?)<\/pubDate>/i) || [])[1]);
+    const desc = decodeHtml((b.match(/<description>([\s\S]*?)<\/description>/i) || [])[1]).slice(0, 180);
+    const src = decodeHtml((b.match(/<source[^>]*>([\s\S]*?)<\/source>/i) || [])[1]) || sourceLabel;
+    if (!title) continue;
+    const d = pubRaw ? new Date(pubRaw) : new Date();
+    const publishedAt = Number.isNaN(d.getTime()) ? new Date().toISOString().slice(0, 10) : d.toISOString().slice(0, 10);
+    const low = title.toLowerCase();
+    const sentiment = /surge|jump|rise|profit|cut|gain|record|approval/.test(low) ? 'POSITIVE'
+      : /fall|crash|drop|hike|loss|inflation|penalty|risk|plunge/.test(low) ? 'NEGATIVE' : 'CAUTIOUS';
+    items.push({ id: `rss_${items.length}_${Date.now()}`, symbol: defaultSymbol, title, summary: desc, url, sourceName: src, publishedAt, sentiment });
+  }
+  return items;
+}
+
+async function safeText(url) {
+  const res = await fetch(url, { headers: { 'User-Agent': 'WealthLensPersonalBot/1.0' }, signal: AbortSignal.timeout(12000) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return await res.text();
+}
+
 function amfiDateToIso(ddmmyyyy) {
   const m = String(ddmmyyyy || '').match(/^(\d{2})-(\d{2})-(\d{4})$/);
   return m ? `${m[3]}-${m[2]}-${m[1]}` : null;
 }
 
-async function fetchLatestNav(schemeCode) {
-  const url = `https://api.mfapi.in/mf/${encodeURIComponent(schemeCode)}/latest`;
-  const res = await fetch(url, { signal: AbortSignal.timeout(12000) });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const json = await res.json();
+async function fetchNav(code) {
+  const json = JSON.parse(await safeText(`https://api.mfapi.in/mf/${encodeURIComponent(code)}/latest`));
   const row = json?.data?.[0];
   const nav = Number(row?.nav);
-  if (!row || !Number.isFinite(nav) || nav <= 0) throw new Error('Invalid NAV payload');
-  return {
-    nav: Number(nav.toFixed(4)),
-    date: amfiDateToIso(row.date) || new Date().toISOString().slice(0, 10),
-    schemeName: json?.meta?.scheme_name || '',
-    sourceName: 'AMFI / MFapi.in'
-  };
+  if (!row || !Number.isFinite(nav) || nav <= 0) throw new Error('Bad NAV');
+  return { nav: Number(nav.toFixed(4)), date: amfiDateToIso(row.date) || new Date().toISOString().slice(0, 10), sourceName: 'AMFI / MFapi.in' };
 }
 
-function summarizePublicAssets(demo) {
-  const items = [];
-  for (const s of demo.stocks) {
-    items.push({
-      symbol: s.symbol, assetClass: 'STOCK', name: s.name, category: s.category,
-      pe: s.pe, sectorMedianPe: s.sectorMedianPe, pe5yMedian: s.pe5yMedian,
-      roePct: s.roePct, rocePct: s.rocePct, dToE: s.debtToEquity,
-      pledgePct: s.promoterPledgePct, rsi14: s.rsi14, isDemo: s.isDemo
-    });
-  }
-  for (const m of demo.mutualFunds) {
-    items.push({
-      symbol: m.symbol, assetClass: 'MUTUAL_FUND', name: m.name, category: m.category,
-      rolling3y: m.rolling3y, rolling5y: m.rolling5y, sharpe: m.sharpe,
-      ter: m.expenseRatioPct, maxDd: m.maxDrawdownPct, isDemo: m.isDemo
-    });
-  }
-  for (const e of demo.etfs) {
-    const premPct = e.inavInr > 0 ? Number((((e.marketPriceInr - e.inavInr) / e.inavInr) * 100).toFixed(2)) : 0;
-    items.push({
-      symbol: e.symbol, assetClass: 'ETF', name: e.name, category: e.category,
-      trackingErrorPct: e.trackingErrorPct, ter: e.expenseRatioPct,
-      iNavPremiumPct: premPct, spreadBps: e.bidAskSpreadBps, isDemo: e.isDemo
-    });
-  }
-  for (const b of demo.bonds) {
-    items.push({
-      symbol: b.symbol, assetClass: 'GOVT_BOND', name: b.name, type: b.instrumentType,
-      ytmPct: b.ytmPct, couponPct: b.couponRatePct, modDuration: b.modifiedDuration,
-      maturity: b.maturityDate, isDemo: b.isDemo
-    });
-  }
-  return items;
+async function fetchUsdInr() {
+  const json = JSON.parse(await safeText('https://api.frankfurter.dev/v2/rate/usd/inr'));
+  const rate = Number(json?.rate);
+  if (!Number.isFinite(rate) || rate <= 0) throw new Error('Bad FX');
+  return { usdInr: Number(rate.toFixed(2)), asOfDate: json.date || new Date().toISOString().slice(0, 10), sourceName: 'Frankfurter / Central Bank FX + RBI Ref' };
 }
 
-async function generateAiBriefs(demo, liveNavs) {
-  if (!GEMINI_KEY) {
-    console.log('GEMINI_API_KEY not set — skipping AI brief generation.');
-    return null;
-  }
-
-  const assets = summarizePublicAssets(demo).map((a) =>
-    liveNavs[a.symbol] ? { ...a, liveNavInr: liveNavs[a.symbol].nav, navDate: liveNavs[a.symbol].date } : a
-  );
+async function generatePlainEnglishBriefs(demo, liveNavs, news) {
+  if (!GEMINI_KEY) return null;
+  const assets = [
+    ...demo.stocks.map((x) => ({ symbol: x.symbol, type: 'STOCK', name: x.name, pe: x.pe, normalPe: x.pe5yMedian, roce: x.rocePct, debt: x.debtToEquity, pledge: x.promoterPledgePct })),
+    ...demo.mutualFunds.map((x) => ({ symbol: x.symbol, type: 'MF', name: x.name, roll5y: x.rolling5y, feePct: x.expenseRatioPct, worstDrop: x.maxDrawdownPct, nav: liveNavs[x.symbol]?.nav || x.navInr })),
+    ...demo.etfs.map((x) => ({ symbol: x.symbol, type: 'ETF', name: x.name, price: x.marketPriceInr, realValue: x.inavInr, feePct: x.expenseRatioPct })),
+    ...demo.bonds.map((x) => ({ symbol: x.symbol, type: 'BOND', name: x.name, ytm: x.ytmPct, yearsLeft: x.residualTenureYrs }))
+  ];
 
   const prompt = [
-    'You are a careful Indian market research analyst.',
-    'STRICT ANTI-HALLUCINATION RULES:',
-    '1. NEVER invent stock prices, P/E ratios, returns, yields, or dates.',
-    '2. NEVER promise guaranteed returns. Use calm, non-advisory language.',
-    '3. Reference ONLY the verified JSON numbers provided below and the macro context.',
-    '4. Return valid JSON ONLY matching: {"briefs":{"<SYMBOL>":{"sentimentLabel":"POSITIVE|NEUTRAL|CAUTIOUS|NEGATIVE","bullCase":["...","..."],"bearCase":["...","..."],"macroSynthesis":"1-2 concise sentences"}}}',
-    '',
-    `INDIA MACRO CONTEXT: ${JSON.stringify(demo.macro)}`,
-    `PUBLIC ASSETS: ${JSON.stringify(assets)}`
+    'Explain each Indian investment to a TOTAL BEGINNER with zero finance background.',
+    'RULES: Use everyday, friendly English (NO unexplained jargon like ROCE/iNAV/duration). NEVER promise guaranteed returns. NEVER invent numbers — cite ONLY the JSON below and headlines.',
+    'Output JSON ONLY: {"briefs":{"<SYMBOL>":{"sentimentLabel":"POSITIVE|NEUTRAL|CAUTIOUS|NEGATIVE","bullCase":["simple pro 1","simple pro 2"],"bearCase":["simple risk 1","simple risk 2"],"macroSynthesis":"1 short everyday sentence linking news/economy"}}}',
+    `MACRO: ${JSON.stringify(demo.macro)}`,
+    `LATEST HEADLINES: ${JSON.stringify(news.slice(0, 10).map((n) => n.title))}`,
+    `ASSETS: ${JSON.stringify(assets)}`
   ].join('\n');
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(GEMINI_MODEL)}:generateContent`;
-  const res = await fetch(url, {
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(GEMINI_MODEL)}:generateContent`, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-goog-api-key': GEMINI_KEY
-    },
-    body: JSON.stringify({
-      contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: {
-        temperature: 0.2,
-        responseMimeType: 'application/json'
-      }
-    }),
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
+    body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.25, responseMimeType: 'application/json' } }),
     signal: AbortSignal.timeout(90000)
   });
-
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`Gemini HTTP ${res.status}: ${errText.slice(0, 300)}`);
-  }
-
-  const payload = await res.json();
-  const rawText = payload?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-  const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
-  const parsed = JSON.parse(cleaned);
-  if (!parsed?.briefs || typeof parsed.briefs !== 'object') {
-    throw new Error('Unexpected Gemini JSON shape (missing "briefs").');
-  }
-
-  const cleanBriefs = {};
-  const allowedSent = new Set(['POSITIVE', 'NEUTRAL', 'CAUTIOUS', 'NEGATIVE']);
-  for (const [sym, b] of Object.entries(parsed.briefs)) {
-    if (!b || typeof b !== 'object') continue;
-    cleanBriefs[sym] = {
+  if (!res.ok) throw new Error(`Gemini HTTP ${res.status}`);
+  const raw = (await res.json())?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+  const parsed = JSON.parse(raw.replace(/^```json\s*/i, '').replace(/```$/i, '').trim());
+  const out = {};
+  for (const [k, v] of Object.entries(parsed?.briefs || {})) {
+    out[k] = {
       modelUsed: GEMINI_MODEL,
-      sentimentLabel: allowedSent.has(b.sentimentLabel) ? b.sentimentLabel : 'NEUTRAL',
-      bullCase: Array.isArray(b.bullCase) ? b.bullCase.slice(0, 3).map(String) : [],
-      bearCase: Array.isArray(b.bearCase) ? b.bearCase.slice(0, 3).map(String) : [],
-      macroSynthesis: String(b.macroSynthesis || '')
+      sentimentLabel: ['POSITIVE', 'NEUTRAL', 'CAUTIOUS', 'NEGATIVE'].includes(v.sentimentLabel) ? v.sentimentLabel : 'NEUTRAL',
+      bullCase: Array.isArray(v.bullCase) ? v.bullCase.slice(0, 2).map(String) : [],
+      bearCase: Array.isArray(v.bearCase) ? v.bearCase.slice(0, 2).map(String) : [],
+      macroSynthesis: String(v.macroSynthesis || '')
     };
   }
-
-  return {
-    meta: {
-      modelUsed: GEMINI_MODEL,
-      generatedAt: new Date().toISOString(),
-      assetCount: Object.keys(cleanBriefs).length,
-      note: 'Qualitative AI synthesis grounded strictly in repo snapshot metrics. Non-advisory.'
-    },
-    briefs: cleanBriefs
-  };
+  return { meta: { modelUsed: GEMINI_MODEL, generatedAt: new Date().toISOString() }, briefs: out };
 }
 
 async function main() {
   const demo = JSON.parse(fs.readFileSync(DEMO_PATH, 'utf8'));
   const navs = {};
-  let okCount = 0;
-
   for (const mf of demo.mutualFunds) {
-    try {
-      navs[mf.symbol] = await fetchLatestNav(mf.symbol);
-      okCount++;
-      console.log(`NAV OK ${mf.symbol}: ₹${navs[mf.symbol].nav} (${navs[mf.symbol].date})`);
-    } catch (err) {
-      console.warn(`NAV SKIP ${mf.symbol}: ${err.message}`);
-    }
+    try { navs[mf.symbol] = await fetchNav(mf.symbol); } catch (e) { console.warn(`NAV skip ${mf.symbol}: ${e.message}`); }
   }
 
-  const liveOut = {
-    updatedAt: new Date().toISOString(),
-    navCount: okCount,
-    navs,
-    news: []
-  };
-  fs.writeFileSync(LIVE_OUT, JSON.stringify(liveOut, null, 2) + '\n');
-  console.log(`Wrote ${LIVE_OUT} (${okCount} live AMFI NAVs).`);
-
+  let macro = null;
   try {
-    const aiOut = await generateAiBriefs(demo, navs);
-    if (aiOut) {
-      fs.writeFileSync(AI_OUT, JSON.stringify(aiOut, null, 2) + '\n');
-      console.log(`Wrote ${AI_OUT} (${aiOut.meta.assetCount} briefs via ${GEMINI_MODEL}).`);
-    }
-  } catch (err) {
-    console.warn(`AI Brief step skipped due to error: ${err.message}`);
+    const fx = await fetchUsdInr();
+    macro = { ...demo.macro, usdInr: fx.usdInr, asOfDate: fx.asOfDate, sourceName: fx.sourceName };
+    console.log(`FX OK USD/INR = ${fx.usdInr}`);
+  } catch (e) { console.warn(`FX skip: ${e.message}`); }
+
+  const rssSources = [
+    ['https://rbi.org.in/pressreleases_rss.xml', 'RBI Official', 'MACRO', 3],
+    ['https://economictimes.indiatimes.com/markets/rssfeeds/1977021501.cms', 'Economic Times', 'MACRO', 4],
+    ['https://news.google.com/rss/search?q=India+stock+market+mutual+fund+OR+Nifty+50&hl=en-IN&gl=IN&ceid=IN:en', 'India Markets News', 'MACRO', 4],
+    ['https://news.google.com/rss/search?q=TCS+OR+HDFC+Bank+OR+ICICI+Bank+NSE&hl=en-IN&gl=IN&ceid=IN:en', 'Stock News', 'TCS', 2]
+  ];
+  const news = [];
+  for (const [url, label, sym, max] of rssSources) {
+    try {
+      const items = parseRss(await safeText(url), label, sym, max);
+      news.push(...items);
+      console.log(`RSS OK ${label}: ${items.length}`);
+    } catch (e) { console.warn(`RSS skip ${label}: ${e.message}`); }
   }
+
+  fs.writeFileSync(LIVE_OUT, JSON.stringify({ updatedAt: new Date().toISOString(), navs, macro, news }, null, 2) + '\n');
+  try {
+    const ai = await generatePlainEnglishBriefs(demo, navs, news);
+    if (ai) fs.writeFileSync(AI_OUT, JSON.stringify(ai, null, 2) + '\n');
+  } catch (e) { console.warn(`AI skip: ${e.message}`); }
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+main().catch((e) => { console.error(e); process.exit(1); });
